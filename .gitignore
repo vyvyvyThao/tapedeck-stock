@@ -1,0 +1,11 @@
+# Private planning docs
+docs/00-abstract.md
+
+# .NET build output and IDE files
+bin/
+obj/
+.vs/
+*.user
+
+# Raw feed recordings (large). Copy small, curated samples into a fixtures folder to commit them.
+recordings/
