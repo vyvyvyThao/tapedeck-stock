@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tapedeck</title>
+  <link rel="stylesheet" href="app.css">
+  <!-- SignalR browser client and TradingView Lightweight Charts (Apache-2.0), pinned versions. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Tapedeck</span>
+    </div>
+    <div class="status">
+      <span class="metric" title="Median time from the Ingestor receiving a trade to this page showing it (last 100 trades)">
+        ingest → screen <strong id="latency">–</strong>
+      </span>
+      <span id="connection" class="connection" data-state="connecting">connecting</span>
+    </div>
+  </header>
+
+  <nav id="tickers" class="tickers" aria-label="Symbols"></nav>
+
+  <main class="layout">
+    <section class="panel chart-panel" aria-label="Candle chart">
+      <div class="panel-head">
+        <div class="title">
+          <h1 id="title">–</h1>
+          <span id="exchange" class="muted"></span>
+        </div>
+        <div id="intervals" class="segmented" role="group" aria-label="Candle interval">
+          <button data-interval="1s">1s</button>
+          <button data-interval="1m">1m</button>
+          <button data-interval="5m">5m</button>
+          <button data-interval="1h">1h</button>
+        </div>
+      </div>
+      <div id="legend" class="legend"></div>
+      <div id="chart" class="chart"></div>
+      <div class="panel-foot muted">
+        <span id="candle-state">waiting for candles…</span>
+      </div>
+    </section>
+
+    <section class="panel tape-panel" aria-label="Trade tape">
+      <div class="panel-head">
+        <h2>Trades</h2>
+        <span class="muted">newest first</span>
+      </div>
+      <div class="tape-head"><span>time</span><span>price</span><span>size</span></div>
+      <ol id="tape" class="tape"></ol>
+    </section>
+  </main>
+
+  <footer class="footer muted">
+    Educational project · public market data · paper trading only, not financial advice
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
