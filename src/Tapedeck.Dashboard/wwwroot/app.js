@@ -2,7 +2,8 @@
 //
 // Data flow:
 //   on load / symbol or interval change:  GET /api/candles (history) + GET /api/trades (recent tape)
-//   then live over SignalR (/hubs/market): "candle", "trade" for the selected symbol, "tickers" for all
+//   then live over SignalR (/hubs/market): "candle", "trade", "depth" for the selected symbol;
+//   "tickers" (prices, best bid/ask) and "alert" for everyone
 //
 // Candles can arrive several times (live updates, then final, then corrections). We keep one bar per
 // window and only replace it with a version that "supersedes" it — the same rule as CandleEvent.Supersedes
@@ -11,6 +12,8 @@
 
 const MAX_BARS = 2000;
 const MAX_TAPE_ROWS = 80;
+const BOOK_ROWS = 12;     // levels shown per side
+const MAX_ALERTS = 100;
 
 const state = {
   exchange: "coinbase",
@@ -22,6 +25,11 @@ const state = {
   pendingRender: false,
   latencies: [],         // recent ingest→screen delays in ms
   lastPrices: new Map(), // "exchange:symbol" -> price, for up/down colouring
+  tickers: new Map(),    // "exchange:symbol" -> latest ticker
+  depth: null,           // latest order book for the selected symbol
+  pendingDepth: false,
+  alerts: [],            // newest first
+  alertFilter: "all",
 };
 
 const el = {
@@ -35,6 +43,12 @@ const el = {
   intervals: document.getElementById("intervals"),
   latency: document.getElementById("latency"),
   connection: document.getElementById("connection"),
+  venues: document.getElementById("venues"),
+  book: document.getElementById("book"),
+  bookStatus: document.getElementById("book-status"),
+  alerts: document.getElementById("alerts"),
+  alertsEmpty: document.getElementById("alerts-empty"),
+  alertFilter: document.getElementById("alert-filter"),
 };
 
 // ---------- Chart ----------
@@ -207,10 +221,109 @@ function renderTickers(list) {
     if (previous !== undefined && previous !== t.price) px.className = `px ${t.price > previous ? "up" : "down"}`;
     state.lastPrices.set(key, t.price);
     px.textContent = fmt(t.price, decimalsFor(t.price));
-    btn.querySelector(".rate").textContent = `${t.tradesPerMinute} trades/min`;
+    btn.querySelector(".rate").textContent =
+      `${t.tradesPerMinute} trades/min` + (t.spreadBps != null ? ` · spread ${Number(t.spreadBps).toFixed(1)} bp` : "");
+    state.tickers.set(key, t);
     btn.setAttribute("aria-pressed", String(t.exchange === state.exchange && t.symbol === state.symbol));
   }
+  updateVenues();
 }
+
+// The same symbol on other exchanges: their mid price, and how far it is from this exchange's (in basis points).
+function updateVenues() {
+  const here = state.tickers.get(`${state.exchange}:${state.symbol}`);
+  const others = [...state.tickers.values()].filter((t) => t.symbol === state.symbol && t.exchange !== state.exchange && t.mid != null);
+  if (!here?.mid || !others.length) { el.venues.textContent = ""; return; }
+  el.venues.innerHTML = others.map((t) => {
+    const bps = ((t.mid - here.mid) / here.mid) * 10000;
+    return `${t.exchange} <b>${fmt(t.mid, decimalsFor(t.mid))}</b> (${bps >= 0 ? "+" : ""}${bps.toFixed(1)} bp)`;
+  }).join(" · ");
+}
+
+// ---------- Order book ----------
+
+// Book sizes: 4 decimals is plenty to compare levels at a glance.
+const fmtBook = (n) => Number(n).toLocaleString(undefined, { maximumFractionDigits: 4 });
+
+function applyDepth(d) {
+  if (d.exchange !== state.exchange || d.symbol !== state.symbol) return;
+  state.depth = d;
+  if (state.pendingDepth) return;
+  state.pendingDepth = true;
+  requestAnimationFrame(renderDepth);
+}
+
+function renderDepth() {
+  state.pendingDepth = false;
+  const d = state.depth;
+  if (!d) { el.book.replaceChildren(); el.bookStatus.textContent = "waiting…"; return; }
+
+  el.book.classList.toggle("stale", !d.inSync);
+  el.bookStatus.textContent = d.inSync ? `top ${BOOK_ROWS} · in sync` : "resyncing…";
+  if (!d.inSync) return; // keep the last good picture, dimmed
+
+  const asks = d.asks.slice(0, BOOK_ROWS);
+  const bids = d.bids.slice(0, BOOK_ROWS);
+  const cumulative = (levels) => { let total = 0; return levels.map((l) => (total += l.size)); };
+  const askTotals = cumulative(asks);
+  const bidTotals = cumulative(bids);
+  const max = Math.max(askTotals.at(-1) ?? 0, bidTotals.at(-1) ?? 0) || 1;
+  const pd = decimalsFor((asks[0] ?? bids[0])?.price ?? 1);
+
+  const row = (side, l, total) =>
+    `<div class="row ${side}"><div class="bar" style="width:${((total / max) * 100).toFixed(1)}%"></div>` +
+    `<span class="p">${fmt(l.price, pd)}</span><span>${fmtBook(l.size)}</span><span>${fmtBook(total)}</span></div>`;
+
+  let html = "";
+  for (let i = asks.length - 1; i >= 0; i--) html += row("ask", asks[i], askTotals[i]); // best ask nearest the middle
+  if (asks.length && bids.length) {
+    const spread = asks[0].price - bids[0].price;
+    const mid = (asks[0].price + bids[0].price) / 2;
+    html += `<div class="spread"><span>spread <b>${fmt(spread, pd)}</b> (${((spread / mid) * 10000).toFixed(1)} bp)</span><span>mid <b>${fmt(mid, pd)}</b></span></div>`;
+  }
+  for (let i = 0; i < bids.length; i++) html += row("bid", bids[i], bidTotals[i]);
+  el.book.innerHTML = html; // numbers only, built here
+}
+
+// ---------- Alerts ----------
+
+function addAlert(a, fresh) {
+  if (state.alerts.some((x) => x.alertId === a.alertId)) return;
+  state.alerts.unshift(a);
+  state.alerts.sort((x, y) => Date.parse(y.time) - Date.parse(x.time));
+  if (state.alerts.length > MAX_ALERTS) state.alerts.length = MAX_ALERTS;
+  renderAlerts(fresh ? a.alertId : null);
+}
+
+function renderAlerts(freshId) {
+  const shown = state.alerts.filter((a) => state.alertFilter === "all" || a.symbol === state.symbol || a.symbol === "*");
+  el.alerts.replaceChildren(...shown.map((a) => {
+    const li = document.createElement("li");
+    li.className = `${a.severity}${a.alertId === freshId ? " fresh" : ""}`;
+    const time = document.createElement("time");
+    time.dateTime = a.time;
+    time.textContent = new Date(a.time).toLocaleTimeString(undefined, { hour12: false });
+    const text = document.createElement("span");
+    const rule = document.createElement("span");
+    rule.className = "rule";
+    rule.textContent = a.rule.replace("_", " ");
+    text.append(rule, document.createTextNode(a.message)); // text, never HTML
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.title = a.severity;
+    li.append(dot, time, text);
+    return li;
+  }));
+  el.alertsEmpty.hidden = shown.length > 0;
+}
+
+el.alertFilter.addEventListener("click", (e) => {
+  const filter = e.target.closest("button")?.dataset.filter;
+  if (!filter) return;
+  state.alertFilter = filter;
+  for (const b of el.alertFilter.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.filter === filter));
+  renderAlerts(null);
+});
 
 // ---------- Loading and switching ----------
 
@@ -220,12 +333,18 @@ async function getJson(url) {
   return response.json();
 }
 
+async function loadAlerts() {
+  for (const a of (await getJson("/api/alerts?limit=100")).reverse()) addAlert(a, false);
+}
+
 async function loadHistory() {
   const q = `exchange=${encodeURIComponent(state.exchange)}&symbol=${encodeURIComponent(state.symbol)}`;
-  const [candles, trades] = await Promise.all([
+  const [candles, trades, depth] = await Promise.all([
     getJson(`/api/candles?${q}&interval=${state.interval}&limit=500`),
     getJson(`/api/trades?${q}&limit=${MAX_TAPE_ROWS}`),
+    fetch(`/api/depth?${q}`).then((r) => (r.status === 200 ? r.json() : null)),
   ]);
+  if (depth) applyDepth(depth);
   for (const c of candles) applyCandle(c);
   el.tape.replaceChildren();
   for (const t of trades.reverse()) addTrade(t, false);
@@ -259,9 +378,13 @@ async function selectStream(exchange, symbol) {
     await connection.invoke("Unsubscribe", state.exchange, state.symbol);
   state.exchange = exchange;
   state.symbol = symbol;
+  state.depth = null;
+  renderDepth();
   remember();
   resetChart();
   updateHeading();
+  updateVenues();
+  renderAlerts(null);
   if (connection.state === signalR.HubConnectionState.Connected)
     await connection.invoke("Subscribe", state.exchange, state.symbol);
   await loadHistory();
@@ -305,6 +428,8 @@ connection.on("trade", (t) => {
   recordLatency(t);
 });
 connection.on("tickers", renderTickers);
+connection.on("depth", applyDepth);
+connection.on("alert", (a) => addAlert(a, true));
 
 const setConnection = (s) => { el.connection.dataset.state = s; el.connection.textContent = s; };
 connection.onreconnecting(() => setConnection("reconnecting"));
@@ -327,7 +452,7 @@ async function start() {
     console.error(err);
     setConnection("offline");
   }
-  await loadHistory().catch(console.error);
+  await Promise.all([loadHistory(), loadAlerts()]).catch(console.error);
 }
 
 start();

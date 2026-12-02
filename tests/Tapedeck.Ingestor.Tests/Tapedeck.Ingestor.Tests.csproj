@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Tapedeck.Ingestor\Tapedeck.Ingestor.csproj" />
     <ProjectReference Include="..\..\src\Tapedeck.Contracts\Tapedeck.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Tapedeck.Streaming\Tapedeck.Streaming.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The event types that travel through Kafka. Every service references this project,
-       so producers and consumers agree on one shape. No dependencies on purpose. -->
+       so producers and consumers agree on one shape. Only dependency: CRC32 for BookChecksum. -->
+
+  <ItemGroup>
+    <PackageReference Include="System.IO.Hashing" Version="9.0.10" />
+  </ItemGroup>
+
 </Project>

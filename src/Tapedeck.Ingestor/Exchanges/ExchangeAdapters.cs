@@ -2,10 +2,13 @@ namespace Tapedeck.Ingestor.Exchanges;
 
 public static class ExchangeAdapters
 {
-    /// <summary>Exchanges this ingestor can connect to. Kraken joins in Milestone 4.</summary>
+    public static readonly IReadOnlyList<string> Supported = ["coinbase", "kraken"];
+
     public static IExchangeAdapter Create(string exchange) => exchange.ToLowerInvariant() switch
     {
         "coinbase" => new CoinbaseAdapter(),
-        _ => throw new ArgumentOutOfRangeException(nameof(exchange), exchange, "Unsupported exchange. Supported: coinbase."),
+        "kraken" => new KrakenAdapter(bookDepth: 100),
+        _ => throw new ArgumentOutOfRangeException(nameof(exchange), exchange,
+            $"Unsupported exchange. Supported: {string.Join(", ", Supported)}."),
     };
 }

@@ -20,6 +20,17 @@ public sealed class ExchangeConnection(
     static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
     const int ReceiveChunkBytes = 16 * 1024;
 
+    CancellationTokenSource? _receive;
+    string? _reconnectReason;
+
+    /// <summary>Drops the current connection and connects again, e.g. to get a fresh order-book
+    /// snapshot after a sequence gap or checksum mismatch. Safe to call from inside onMessage.</summary>
+    public void RequestReconnect(string reason)
+    {
+        _reconnectReason ??= reason;
+        _receive?.Cancel();
+    }
+
     /// <param name="onConnected">Called after each successful (re)connect, before any message.
     /// Per-connection state such as sequence tracking must be reset here.</param>
     /// <param name="onMessage">Called with each complete message and the local time it arrived.
@@ -34,6 +45,7 @@ public sealed class ExchangeConnection(
         while (!ct.IsCancellationRequested)
         {
             string reason;
+            _reconnectReason = null;
             using (var ws = new ClientWebSocket())
             {
                 ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
@@ -60,7 +72,7 @@ public sealed class ExchangeConnection(
                 }
                 catch (OperationCanceledException)
                 {
-                    reason = $"no data for {IdleTimeout.TotalSeconds:0}s";
+                    reason = _reconnectReason is { } requested ? $"resync: {requested}" : $"no data for {IdleTimeout.TotalSeconds:0}s";
                 }
                 catch (Exception ex) when (ex is WebSocketException or IOException or HttpRequestException)
                 {
@@ -83,6 +95,7 @@ public sealed class ExchangeConnection(
         ClientWebSocket ws, Action<ReadOnlyMemory<byte>, DateTimeOffset> onMessage, CancellationToken ct)
     {
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _receive = idle;
         var buffer = new ArrayBufferWriter<byte>(64 * 1024);
 
         while (true)

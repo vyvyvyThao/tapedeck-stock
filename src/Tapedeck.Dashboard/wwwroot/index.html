@@ -31,6 +31,7 @@
         <div class="title">
           <h1 id="title">–</h1>
           <span id="exchange" class="muted"></span>
+          <span id="venues" class="venues" title="Mid price on other exchanges, compared with this one"></span>
         </div>
         <div id="intervals" class="segmented" role="group" aria-label="Candle interval">
           <button data-interval="1s">1s</button>
@@ -46,6 +47,15 @@
       </div>
     </section>
 
+    <section class="panel book-panel" aria-label="Order book">
+      <div class="panel-head">
+        <h2>Order book</h2>
+        <span id="book-status" class="muted">waiting…</span>
+      </div>
+      <div class="book-head"><span>price</span><span>size</span><span>total</span></div>
+      <div id="book" class="book"></div>
+    </section>
+
     <section class="panel tape-panel" aria-label="Trade tape">
       <div class="panel-head">
         <h2>Trades</h2>
@@ -53,6 +63,18 @@
       </div>
       <div class="tape-head"><span>time</span><span>price</span><span>size</span></div>
       <ol id="tape" class="tape"></ol>
+    </section>
+
+    <section class="panel alerts-panel" aria-label="Alerts">
+      <div class="panel-head">
+        <h2>Alerts</h2>
+        <div id="alert-filter" class="segmented" role="group" aria-label="Which alerts">
+          <button data-filter="all" aria-pressed="true">All</button>
+          <button data-filter="symbol">This symbol</button>
+        </div>
+      </div>
+      <ol id="alerts" class="alerts"></ol>
+      <p id="alerts-empty" class="empty muted">No alerts in the last hour. Large trades, volume spikes, price gaps between exchanges and silent feeds show up here.</p>
     </section>
   </main>
 

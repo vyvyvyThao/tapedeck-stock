@@ -12,6 +12,10 @@ namespace Tapedeck.Contracts;
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(TradeEvent))]
 [JsonSerializable(typeof(CandleEvent))]
+[JsonSerializable(typeof(BookEvent))]
+[JsonSerializable(typeof(QuoteEvent))]
+[JsonSerializable(typeof(DepthEvent))]
+[JsonSerializable(typeof(AlertEvent))]
 [JsonSerializable(typeof(IReadOnlyList<TradeEvent>))]
 [JsonSerializable(typeof(IReadOnlyList<CandleEvent>))]
 public sealed partial class ContractsJson : JsonSerializerContext;

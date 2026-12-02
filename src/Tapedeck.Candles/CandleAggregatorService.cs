@@ -165,19 +165,25 @@ public sealed class CandleAggregatorService(
     IEnumerable<TopicPartitionOffset> OnAssigned(IConsumer<string, byte[]> consumer, List<TopicPartition> assigned)
     {
         var from = _settings.RebuildFrom(DateTimeOffset.UtcNow);
-        var offsets = consumer.OffsetsForTimes(
-            assigned.Select(p => new TopicPartitionTimestamp(p, new Timestamp(from))), TimeSpan.FromSeconds(10));
 
         foreach (var p in assigned)
             _partitions[p.Partition.Value] = new PartitionState(new CandleAggregator(_settings));
 
-        logger.LogInformation("assigned partitions {Partitions}; rebuilding from {From:u}",
-            string.Join(",", assigned.Select(p => p.Partition.Value)), from);
-
-        // An offset of "End" means no trades since `from`: just wait for new ones.
-        return offsets.Select(o => o.Offset == Offset.End || o.Offset.Value < 0
-            ? new TopicPartitionOffset(o.TopicPartition, Offset.End)
-            : o);
+        try
+        {
+            // An offset of "End" means no trades since `from`: just wait for new ones.
+            var offsets = KafkaClients.OffsetsFrom(consumer, assigned, from).ToList();
+            logger.LogInformation("assigned partitions {Partitions}; rebuilding from {From:u}",
+                string.Join(",", assigned.Select(p => p.Partition.Value)), from);
+            return offsets;
+        }
+        catch (KafkaException ex)
+        {
+            // Without the time lookup we cannot rebuild; start live rather than stop the service.
+            logger.LogError("kafka: could not look up rebuild offsets ({Reason}); starting from the newest trades, " +
+                "so open candles may be incomplete until their windows roll over", ex.Error.Reason);
+            return assigned.Select(p => new TopicPartitionOffset(p, Offset.End));
+        }
     }
 
     void OnRevoked(IEnumerable<TopicPartition> revoked)

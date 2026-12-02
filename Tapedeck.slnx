@@ -1,10 +1,14 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Tapedeck.Alerts/Tapedeck.Alerts.csproj" />
+    <Project Path="src/Tapedeck.Books/Tapedeck.Books.csproj" />
     <Project Path="src/Tapedeck.Candles/Tapedeck.Candles.csproj" />
     <Project Path="src/Tapedeck.Contracts/Tapedeck.Contracts.csproj" />
     <Project Path="src/Tapedeck.Dashboard/Tapedeck.Dashboard.csproj" />
     <Project Path="src/Tapedeck.Ingestor/Tapedeck.Ingestor.csproj" />
     <Project Path="src/Tapedeck.Streaming/Tapedeck.Streaming.csproj" />
+    <Project Path="tests/Tapedeck.Alerts.Tests/Tapedeck.Alerts.Tests.csproj" />
+    <Project Path="tests/Tapedeck.Books.Tests/Tapedeck.Books.Tests.csproj" />
     <Project Path="tests/Tapedeck.Candles.Tests/Tapedeck.Candles.Tests.csproj" />
     <Project Path="tests/Tapedeck.Ingestor.Tests/Tapedeck.Ingestor.Tests.csproj" />
   </Folder>

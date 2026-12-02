@@ -46,17 +46,26 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-    # Both topics: 6 partitions (room to spread symbols across consumers), kept 7 days for replay.
-    # CreateTime = keep the timestamp the producer sets (the trade's or candle's event time).
+    # Every topic: 6 partitions (room to spread symbols across consumers). CreateTime = keep the
+    # timestamp the producer sets (the event time). Retention depends on volume and use:
+    #   trades, candles  7 days   (replay, rebuilds)
+    #   book, quotes     1 day    (high volume; books recover from periodic snapshots anyway)
+    #   alerts           30 days  (small, useful history)
+    #   depth            compacted: Kafka keeps the latest message per key ("exchange:symbol")
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        for topic in md.trades.v1 md.candles.v1; do
+        create() {
+          topic="$$1"; shift
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
-            --topic $$topic --partitions 6 --replication-factor 1 \
-            --config retention.ms=604800000 \
-            --config message.timestamp.type=CreateTime
-        done
+            --topic "$$topic" --partitions 6 --replication-factor 1 --config message.timestamp.type=CreateTime "$$@"
+        }
+        create md.trades.v1  --config retention.ms=604800000
+        create md.candles.v1 --config retention.ms=604800000
+        create md.book.v1    --config retention.ms=86400000
+        create md.quotes.v1  --config retention.ms=86400000
+        create alerts.v1     --config retention.ms=2592000000
+        create md.depth.v1   --config cleanup.policy=compact --config segment.ms=60000 --config min.cleanable.dirty.ratio=0.1
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --list
     restart: "no"
 

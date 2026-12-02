@@ -11,6 +11,8 @@ using Tapedeck.Streaming;
 //   GET  /api/streams              symbols that have data
 //   GET  /api/candles?exchange=&symbol=&interval=&limit=   candle history (Postgres)
 //   GET  /api/trades?exchange=&symbol=&limit=              recent trades (memory)
+//   GET  /api/depth?exchange=&symbol=                      latest order-book levels (memory)
+//   GET  /api/alerts?limit=                                recent alerts (memory)
 //   WS   /hubs/market              live updates (SignalR)
 
 var builder = WebApplication.CreateBuilder(args);
@@ -59,5 +61,10 @@ api.MapGet("/candles", async (string exchange, string symbol, string interval, i
 
 api.MapGet("/trades", (string exchange, string symbol, int? limit, MarketState state) =>
     state.RecentTrades(exchange, symbol, Math.Clamp(limit ?? 50, 1, 200)));
+
+api.MapGet("/depth", (string exchange, string symbol, MarketState state) =>
+    state.Depth(exchange, symbol) is { } depth ? Results.Ok(depth) : Results.NoContent());
+
+api.MapGet("/alerts", (int? limit, MarketState state) => state.RecentAlerts(Math.Clamp(limit ?? 50, 1, 100)));
 
 app.Run();

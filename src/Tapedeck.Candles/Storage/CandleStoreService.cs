@@ -74,9 +74,14 @@ public sealed class CandleStoreService(
                 if (consumed == 0) continue;
 
                 await WriteWithRetryAsync(batch.Values, ct);
-                consumer.Commit(); // everything consumed so far is safely stored
                 batch.Clear();
                 consumed = 0;
+
+                // Everything consumed so far is safely stored. A failed commit is not fatal (seen
+                // after the machine slept: "Unknown broker error"): the batch is just re-read and
+                // re-written later, which the idempotent upsert makes harmless.
+                try { consumer.Commit(); }
+                catch (KafkaException ex) { logger.LogWarning("kafka: commit failed ({Reason}); will retry with the next batch", ex.Error.Reason); }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
